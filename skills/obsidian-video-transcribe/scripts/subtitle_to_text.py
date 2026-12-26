@@ -49,7 +49,7 @@ def main():
     parser.add_argument("subtitle_path", help="字幕文件路径（.srt / .vtt）")
     parser.add_argument("-o", "--output", default=None, help="自定义输出 .md 路径")
     parser.add_argument("--title", default=None, help="笔记完整标题")
-    parser.add_argument("--short-title", dest="short_title", default=None, help="用于文件名的精简短标题（建议 ≤7 字）")
+    parser.add_argument("--short-title", dest="short_title", default=None, help="用于文件名的精简短标题（不含前缀，建议 ≤10 字且说清视频用途）")
     parser.add_argument("--source", default=None, help="原视频 URL")
     parser.add_argument("--platform", default=None, help="平台名称")
     parser.add_argument("--video-id", dest="video_id", default=None, help="平台视频 ID")

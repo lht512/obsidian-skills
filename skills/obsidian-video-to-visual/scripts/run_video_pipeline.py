@@ -37,13 +37,13 @@ DEFAULT_MEDIA_BASE = "~/Downloads/obsidian转写视频"
 SUB_LANG_PRIORITY = [".zh-Hans.", ".zh-CN.", ".zh.", ".ai-zh.", ".zh-Hant.", ".en."]
 
 
-def safe_slug(text, max_len=7):
+def safe_slug(text, max_len=10):
     return shorten_title(text, max_len=max_len)
 
 
 def folder_basename(platform, title, short_title=None):
     label = platform_label(platform)
-    return f"{label} - {safe_slug(short_title if short_title else title, max_len=7)}"
+    return f"{label} - {safe_slug(short_title if short_title else title, max_len=10)}"
 
 
 def infer_platform(url, extractor_key=""):
@@ -142,8 +142,8 @@ def main():
     parser.add_argument("--media-base", default=DEFAULT_MEDIA_BASE, help="音视频下载存放父目录（默认 ~/Downloads/obsidian转写视频）")
     parser.add_argument("--provider", choices=["local", "auto", "deepseek", "openai"], default="local")
     parser.add_argument("--title", default=None, help="可选：手动覆盖完整标题")
-    parser.add_argument("--short-title", dest="short_title", default=None, help="可选：AI 提炼的 ≤7 字短标题（用于文件夹与文件名）")
-    parser.add_argument("--meta-only", action="store_true", help="仅抓取并输出视频原标题与平台信息，供 AI 提炼 7 字以内短标题后再次调用")
+    parser.add_argument("--short-title", dest="short_title", default=None, help="可选：AI 提炼的 ≤10 字短标题（不含前缀，需说清用途）")
+    parser.add_argument("--meta-only", action="store_true", help="仅抓取并输出视频原标题与平台信息，供 AI 提炼 ≤10 字短标题后再次调用")
     parser.add_argument("--platform", default=None, help="可选：手动覆盖平台标识")
     parser.add_argument("--video", action="store_true", help="下载完整视频而不只是音频（仍保存在 media-base）")
     parser.add_argument("--cookies", default=None, help="浏览器 cookies（chrome/safari/edge/firefox，需用户同意）")
@@ -189,11 +189,11 @@ def main():
             "source": meta["source"],
             "video_id": meta["video_id"],
             "duration": meta["duration"],
-            "fallback_short_title": safe_slug(meta["title"], max_len=7),
+            "fallback_short_title": safe_slug(meta["title"], max_len=10),
         }, ensure_ascii=False, indent=2))
         return 0
 
-    safe_title = safe_slug(args.short_title if args.short_title else meta["title"], max_len=7)
+    safe_title = safe_slug(args.short_title if args.short_title else meta["title"], max_len=10)
     folder_name = folder_basename(meta["platform"], meta["title"], short_title=safe_title)
     note_dir = note_base / folder_name
     media_dir = media_base / folder_name

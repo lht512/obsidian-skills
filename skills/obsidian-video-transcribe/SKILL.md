@@ -52,7 +52,7 @@ curl -fL -o ~/.local/share/whisper-cpp/models/ggml-large-v3-turbo-q5_0.bin \
 3. 若拿到非空中文/英文字幕，运行转换脚本：
    ```bash
    python3 "<skill目录>/scripts/subtitle_to_text.py" "<subtitle_path>" \
-     --title "<视频完整标题>" --short-title "<≤7字短标题>" \
+     --title "<视频完整标题>" --short-title "<≤10字短标题>" \
      --source "<原链接>" --platform "<平台>" --video-id "<视频ID>" \
      --vault "<可选：Obsidian仓库名>"
    ```
@@ -62,13 +62,13 @@ curl -fL -o ~/.local/share/whisper-cpp/models/ggml-large-v3-turbo-q5_0.bin \
 ```bash
 python3 "<skill目录>/scripts/transcribe.py" "<video_or_audio_path>" \
   --provider local \
-  --title "<视频完整标题>" --short-title "<≤7字短标题>" \
+  --title "<视频完整标题>" --short-title "<≤10字短标题>" \
   --source "<原链接>" --platform "<平台>" --video-id "<视频ID>" \
   --vault "<可选：Obsidian仓库名>"
 ```
 
 - 默认模型会依次检查 `--model`、环境变量 `WHISPER_MODEL_PATH`、`~/.local/share/whisper-cpp/models/` 及 Homebrew 目录。
-- 默认文件名：`<平台> - <≤7字短标题>.md`（**务必提炼为 7 字以内短标题**；未传 `--short-title` 时脚本也会自动清洗并截断至 7 字以内；完整原标题保留在笔记 YAML `title` 与 `# 一级标题` 中）。可用 `-o` 指定保存到笔记库目标目录。
+- 默认文件名：`<平台> - <≤10字短标题>.md`（**不含平台前缀，将核心视频标题提炼在 10 字以内，同时说清视频核心用途/主题**，例如 `AI工作流实战指南`、`高效笔记管理技巧`；未传 `--short-title` 时脚本也会自动清洗并截断至 10 字以内；完整原标题保留在笔记 YAML `title` 与 `# 一级标题` 中）。可用 `-o` 指定保存到笔记库目标目录。
 - 仅在用户明确指定或本地引擎缺失时改用 `--provider auto` / `--provider deepseek` / `--provider openai`（API Key 放在 `~/.transcribe_video.env` 或环境变量中）。
 
 ### Step 3（必做）：将原始转写稿重构为 Obsidian 结构化笔记

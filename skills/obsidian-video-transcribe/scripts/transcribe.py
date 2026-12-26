@@ -353,8 +353,8 @@ def platform_label(platform):
     return PLATFORM_LABELS.get(value.lower(), value) if value else "视频"
 
 
-def shorten_title(title, max_len=7):
-    """将长视频标题精简为不超过 max_len 个字符的短标题（去除 #标签、标点与多余空格）。"""
+def shorten_title(title, max_len=10):
+    """将长视频标题精简为不超过 max_len 个字符的短标题（去除 #标签、标点与多余空格，不含平台/脑图前缀）。"""
     text = re.sub(r"#\S+", "", str(title or ""))
     text = re.sub(r"\[[^\]]+\]$", "", text).strip()
     text = text.translate(_FILENAME_TRANSLATE)
@@ -365,7 +365,7 @@ def shorten_title(title, max_len=7):
     return compact[:max_len]
 
 
-def note_filename(platform, title, short_title=None, max_len=7):
+def note_filename(platform, title, short_title=None, max_len=10):
     label = platform_label(platform)
     chosen = shorten_title(short_title if short_title else title, max_len=max_len)
     return f"{label} - {chosen}.md"
@@ -496,7 +496,7 @@ def main():
     parser.add_argument("--no-prompt", action="store_true", help="禁用 whisper-cli 默认提示词")
     parser.add_argument("--threads", type=int, default=None, help="whisper-cli 计算线程数")
     parser.add_argument("--title", default=None, help="Obsidian 笔记完整标题（写入正文与属性）")
-    parser.add_argument("--short-title", dest="short_title", default=None, help="用于文件名的精简短标题（建议 ≤7 字）")
+    parser.add_argument("--short-title", dest="short_title", default=None, help="用于文件名的精简短标题（不含前缀，建议 ≤10 字且说清视频用途）")
     parser.add_argument("--source", default=None, help="原视频链接")
     parser.add_argument("--platform", default=None, help="平台标识（bilibili / youtube / douyin 等）")
     parser.add_argument("--video-id", dest="video_id", default=None, help="平台视频 ID")

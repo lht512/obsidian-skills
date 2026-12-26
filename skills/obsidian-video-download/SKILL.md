@@ -52,10 +52,16 @@ python3 "<skill目录>/scripts/download.py" "URL" --subs-only              # 仅
 python3 "<skill目录>/scripts/download.py" "URL" -f 1080                  # 限制最高 1080p
 python3 "<skill目录>/scripts/download.py" "URL" -F                       # 列出可用清晰度/轨道
 python3 "<skill目录>/scripts/download.py" "URL" --cookies chrome         # 借用浏览器登录态（须先征得用户同意）
+python3 "<skill目录>/scripts/download.py" "URL" --cookies chrome --remember-cookies  # 同意后记住常用浏览器到本机配置
+python3 "<skill目录>/scripts/download.py" --show-cookies-preference   # 查看本机已授权的默认浏览器
+python3 "<skill目录>/scripts/download.py" --clear-cookies-preference  # 清除本机已保存的浏览器授权
 ```
 
 ## 注意事项
 
-- **Cookie 隐私边界**：遇到需要登录/高画质/风控拦截的链接时，**必须先询问用户同意**，再传入 `--cookies chrome`（或 `safari`/`edge`/`firefox`）。
+- **Cookie 隐私与本地记忆策略（方案 B）**：
+  1. 默认**优先匿名抓取**，不触碰本地浏览器 Cookies。
+  2. 若匿名失败，脚本自动读取仓库外本机配置 `~/.config/obsidian-video-skills/config.json` 中的 `default_cookies_browser`（若存在则自动重试）。
+  3. 若本机未保存偏好（脚本输出 `NEEDS_COOKIES_CONSENT`），**必须先询问用户同意**，让其选择常用浏览器（`chrome`/`safari`/`edge`/`firefox`）并询问是否“记住偏好”；用户同意记住后，执行时传入 `--cookies <browser> --remember-cookies` 持久化到 `~/.config/obsidian-video-skills/config.json`，此后同一设备遇阻将自动重试，无需重复弹窗。
 - **临时文件管理**：若只为生成 Obsidian 笔记且用户未要求保留原视频，建议下载到系统 `/tmp` 或临时工作目录，笔记生成后提示或按约定清理音视频缓存。
 - 更多站点参数与代理说明见 [references/platform-tips.md](./references/platform-tips.md)。

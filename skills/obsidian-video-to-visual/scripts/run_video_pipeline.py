@@ -23,7 +23,12 @@ SUBTITLE_SCRIPT = TRANSCRIBE_DIR / "subtitle_to_text.py"
 sys.path.insert(0, str(SKILL_ROOT / "obsidian-video-download" / "scripts"))
 sys.path.insert(0, str(TRANSCRIBE_DIR))
 
-from download import find_yt_dlp  # noqa: E402
+from download import (  # noqa: E402
+    clear_cookies_browser,
+    find_yt_dlp,
+    load_saved_cookies_browser,
+    save_cookies_browser,
+)
 from transcribe import (  # noqa: E402
     _FILENAME_TRANSLATE,
     find_ffmpeg,
@@ -59,19 +64,34 @@ def infer_platform(url, extractor_key=""):
     return extractor_key.lower() if extractor_key else "video"
 
 
-def fetch_metadata(url, cookies=None, proxy=None):
+def fetch_metadata(url, cookies=None, proxy=None, no_saved_cookies=False):
     yt_dlp_bin = find_yt_dlp()
     if not yt_dlp_bin:
         raise RuntimeError("未找到 yt-dlp。请运行 brew install yt-dlp ffmpeg。")
-    cmd = [yt_dlp_bin, "--dump-single-json", "--no-playlist", "--no-warnings", "--ignore-no-formats-error"]
-    if cookies:
-        cmd.extend(["--cookies-from-browser", cookies])
-    if proxy:
-        cmd.extend(["--proxy", proxy])
-    cmd.append(url)
-    proc = subprocess.run(cmd, capture_output=True, text=True)
+
+    def _run_dump(browser_cookies):
+        cmd = [yt_dlp_bin, "--dump-single-json", "--no-playlist", "--no-warnings", "--ignore-no-formats-error"]
+        if browser_cookies:
+            cmd.extend(["--cookies-from-browser", browser_cookies])
+        if proxy:
+            cmd.extend(["--proxy", proxy])
+        cmd.append(url)
+        return subprocess.run(cmd, capture_output=True, text=True)
+
+    proc = _run_dump(cookies)
+    if proc.returncode != 0 and not cookies and not no_saved_cookies:
+        saved = load_saved_cookies_browser()
+        if saved:
+            print(f"[cookies] 匿名读取元信息未成功，使用本机已授权的默认浏览器 Cookies ({saved}) 重试...")
+            proc = _run_dump(saved)
+
     if proc.returncode != 0:
         detail = (proc.stderr or proc.stdout or "").strip()[-600:]
+        if not cookies and (no_saved_cookies or not load_saved_cookies_browser()):
+            raise RuntimeError(
+                f"获取视频元信息失败: {detail}\n"
+                "NEEDS_COOKIES_CONSENT: 如需使用浏览器登录态，请先询问用户同意并选择常用浏览器后重试。"
+            )
         raise RuntimeError(f"获取视频元信息失败: {detail}")
     try:
         info = json.loads(proc.stdout)
@@ -136,7 +156,7 @@ def main():
     )
     parser.add_argument("--url", help="在线视频 URL（B站/YouTube/抖音等）")
     parser.add_argument("--file", dest="local_file", help="本地已有视频或音频文件路径")
-    parser.add_argument("--vault-root", required=True, help="Obsidian 笔记库根目录路径")
+    parser.add_argument("--vault-root", help="Obsidian 笔记库根目录路径")
     parser.add_argument("--vault", default="", help="可选：Obsidian 仓库名称（生成 obsidian:// 链接）")
     parser.add_argument("--note-base", default=DEFAULT_NOTE_BASE, help="笔记库内相对父目录（默认 02-灵感/视频转写）")
     parser.add_argument("--media-base", default=DEFAULT_MEDIA_BASE, help="音视频下载存放父目录（默认 ~/Downloads/obsidian转写视频）")
@@ -147,9 +167,27 @@ def main():
     parser.add_argument("--platform", default=None, help="可选：手动覆盖平台标识")
     parser.add_argument("--video", action="store_true", help="下载完整视频而不只是音频（仍保存在 media-base）")
     parser.add_argument("--cookies", default=None, help="浏览器 cookies（chrome/safari/edge/firefox，需用户同意）")
+    parser.add_argument("--remember-cookies", action="store_true", help="将本次 --cookies 指定的浏览器保存到本机配置文件（后续免重复询问）")
+    parser.add_argument("--no-saved-cookies", action="store_true", help="本次忽略本机已保存的浏览器 Cookies 偏好")
+    parser.add_argument("--clear-cookies-preference", action="store_true", help="清除本机已保存的浏览器 Cookies 偏好")
     parser.add_argument("--proxy", default=None, help="代理地址")
     args = parser.parse_args()
 
+    if args.clear_cookies_preference:
+        cleared = clear_cookies_browser()
+        print("已清除本机默认浏览器 Cookies 偏好。" if cleared else "本机当前未保存浏览器 Cookies 偏好。")
+        return 0
+
+    if args.remember_cookies:
+        if not args.cookies:
+            print("error: --remember-cookies 必须配合 --cookies <browser> 使用", file=sys.stderr)
+            return 2
+        cfg_path = save_cookies_browser(args.cookies)
+        print(f"[cookies] 已将默认浏览器偏好 ({args.cookies}) 保存到 {cfg_path}")
+
+    if not args.vault_root:
+        print("error: 必须提供 --vault-root", file=sys.stderr)
+        return 2
     if not args.url and not args.local_file:
         print("error: 必须提供 --url 或 --file", file=sys.stderr)
         return 2
@@ -162,7 +200,12 @@ def main():
 
     if args.url:
         print("[step 1/4] 读取视频元信息...")
-        meta = fetch_metadata(args.url, cookies=args.cookies, proxy=args.proxy)
+        meta = fetch_metadata(
+            args.url,
+            cookies=args.cookies,
+            proxy=args.proxy,
+            no_saved_cookies=args.no_saved_cookies,
+        )
     else:
         src = Path(args.local_file).expanduser().resolve()
         if not src.is_file():
@@ -203,6 +246,7 @@ def main():
     note_path = note_dir / f"{folder_name}.md"
     mindmap_path = note_dir / f"脑图-{safe_title}.excalidraw.md"
     canvas_path = note_dir / f"白板-{safe_title}.canvas"
+    kanban_path = note_dir / f"看板-{safe_title}.md"
 
     transcript_mode = None
     sub_file = None
@@ -216,6 +260,8 @@ def main():
         ]
         if args.cookies:
             dl_subs_cmd.extend(["--cookies", args.cookies])
+        if args.no_saved_cookies:
+            dl_subs_cmd.append("--no-saved-cookies")
         if args.proxy:
             dl_subs_cmd.extend(["--proxy", args.proxy])
         subprocess.run(dl_subs_cmd, check=False)
@@ -237,11 +283,18 @@ def main():
                 dl_media_cmd.extend(["-f", "1080", "--subs"])
             if args.cookies:
                 dl_media_cmd.extend(["--cookies", args.cookies])
+            if args.no_saved_cookies:
+                dl_media_cmd.append("--no-saved-cookies")
             if args.proxy:
                 dl_media_cmd.extend(["--proxy", args.proxy])
             dl_res = subprocess.run(dl_media_cmd)
             if dl_res.returncode != 0:
-                raise RuntimeError("视频/音频下载失败，请检查链接、代理或尝试 --cookies。")
+                if not args.cookies and (args.no_saved_cookies or not load_saved_cookies_browser()):
+                    raise RuntimeError(
+                        "视频/音频下载失败：匿名抓取受阻且未配置本机默认浏览器授权。"
+                        "请先征得用户同意后选择常用浏览器（chrome/safari/edge/firefox），并可配合 --remember-cookies 记住偏好。"
+                    )
+                raise RuntimeError("视频/音频下载失败，请检查链接、代理或浏览器登录态。")
             sub_file = sub_file or pick_best_subtitle(media_dir)
             media_file = pick_media_file(media_dir)
             if not sub_file and media_file:
@@ -313,6 +366,7 @@ def main():
     print(f"NOTE_PATH    : {note_path}")
     print(f"MINDMAP_PATH : {mindmap_path}")
     print(f"CANVAS_PATH  : {canvas_path}")
+    print(f"KANBAN_PATH  : {kanban_path}")
     print(f"MEDIA_DIR    : {media_dir}")
     if args.vault:
         print_obsidian_uri(note_path, args.vault)

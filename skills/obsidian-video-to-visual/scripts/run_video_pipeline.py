@@ -67,7 +67,7 @@ def fetch_metadata(url, cookies=None, proxy=None):
     yt_dlp_bin = find_yt_dlp()
     if not yt_dlp_bin:
         raise RuntimeError("未找到 yt-dlp。请运行 brew install yt-dlp ffmpeg。")
-    cmd = [yt_dlp_bin, "--dump-single-json", "--no-playlist", "--no-warnings"]
+    cmd = [yt_dlp_bin, "--dump-single-json", "--no-playlist", "--no-warnings", "--ignore-no-formats-error"]
     if cookies:
         cmd.extend(["--cookies-from-browser", cookies])
     if proxy:

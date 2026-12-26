@@ -125,12 +125,12 @@ description: >-
   },
   "edges": [
     { "from": "title", "fromSide": "bottom", "to": "mid_group", "toSide": "top" },
-    { "from": "s1", "fromSide": "bottom", "to": "s2", "toSide": "top", "label": "搭建网络" },
-    { "from": "left_group", "fromSide": "right", "to": "mid_group", "toSide": "left", "label": "美区 IP 登录" },
+    { "from": "s1", "fromSide": "bottom", "to": "s2", "toSide": "top", "label": "基础就绪" },
+    { "from": "left_group", "fromSide": "right", "to": "mid_group", "toSide": "left", "label": "进入核心配置" },
     { "from": "mid_top", "fromSide": "bottom", "to": "mid_a", "toSide": "top", "color": "4", "label": "主流推荐" },
-    { "from": "mid_top", "fromSide": "bottom", "to": "mid_b", "toSide": "top", "color": "1", "label": "备选（有风控）" },
-    { "from": "right_group", "fromSide": "left", "to": "mid_group", "toSide": "right", "label": "内容上传" },
-    { "from": "s4", "fromSide": "bottom", "to": "cost", "toSide": "top", "label": "核算成本" }
+    { "from": "mid_top", "fromSide": "bottom", "to": "mid_b", "toSide": "top", "color": "1", "label": "备选（需注意限制）" },
+    { "from": "right_group", "fromSide": "left", "to": "mid_group", "toSide": "right", "label": "输出与落地" },
+    { "from": "s4", "fromSide": "bottom", "to": "cost", "toSide": "top", "label": "汇总评估" }
   ]
 }
 ```

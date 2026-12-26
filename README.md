@@ -14,6 +14,7 @@
 | **`canvas-board-3col`** | 将 Obsidian 笔记转换为**三列镜像对称等高、内容全显免滚动的原生 JSON Canvas 白板**（`.canvas`），自动估算中英文/Markdown 卡片高度并预留安全缓冲、防止连线文字切边 | Obsidian 原生 Canvas | `skills/canvas-board-3col/scripts/render_canvas.py` |
 | **`obsidian-video-download`** | 基于 `yt-dlp` 从 B站、YouTube、抖音、小红书等 1000+ 站点**仅抓字幕、提取纯音频或下载视频** | `yt-dlp`、`ffmpeg` | `skills/obsidian-video-download/scripts/download.py` |
 | **`obsidian-video-transcribe`** | 将视频/音频/字幕转为结构化 Obsidian Markdown 笔记：**优先免费提取字幕 → 主力本地离线 `whisper-cli`（Metal GPU 加速、零费用）→ 云端 DeepSeek/OpenAI ASR 仅作可选备用** | `ffmpeg`、`whisper-cpp`（可选云端 API Key） | `skills/obsidian-video-transcribe/scripts/transcribe.py`、`subtitle_to_text.py` |
+| **`obsidian-video-to-visual`** | **一条龙视频学习工作流**：给视频网址，自动抓字幕或下载音频到 `~/Downloads/obsidian转写视频/<目录>/`（不污染笔记库），离线转写进 `02-灵感/视频转写/<目录>/` 并联动生成配套 Excalidraw 脑图与 Canvas 三列白板 | 同上 + Excalidraw 插件 | `skills/obsidian-video-to-visual/scripts/run_video_pipeline.py` |
 
 > **可选模板**：`templates/AGENTS.md` — 可复制到任意 Obsidian 仓库根目录，为 Codex / DSH 等同步 `.obsidian/` 只读保护和 `obsidian://` 新标签页跳转链接约定。
 
@@ -42,11 +43,15 @@ obsidian-skills/
     │   │   └── platform-tips.md
     │   └── scripts/
     │       └── download.py
-    └── obsidian-video-transcribe/
+    ├── obsidian-video-transcribe/
+    │   ├── SKILL.md
+    │   └── scripts/
+    │       ├── transcribe.py
+    │       └── subtitle_to_text.py
+    └── obsidian-video-to-visual/
         ├── SKILL.md
         └── scripts/
-            ├── transcribe.py
-            └── subtitle_to_text.py
+            └── run_video_pipeline.py
 ```
 
 ---
@@ -92,9 +97,9 @@ curl -fL -o ~/.local/share/whisper-cpp/models/ggml-large-v3-turbo-q5_0.bin \
 
 ### 调用方式
 
-- **自然语言**：例如 “用之前的 Excalidraw 脑图风格整理这篇笔记”、“帮我把这篇笔记画成三列对称 Canvas 白板”、“把这个视频转写成 Obsidian 笔记”。
+- **自然语言**：例如 “把这条视频链接一条龙做成 Obsidian 笔记、脑图和白板”、“用之前的 Excalidraw 脑图风格整理这篇笔记”、“帮我把这篇笔记画成三列对称 Canvas 白板”。
 - **显式命令**：
-  - Antigravity / DSH：输入 `/excalidraw-mindmap-hachure`、`/canvas-board-3col`、`/obsidian-video-download`、`/obsidian-video-transcribe`
+  - Antigravity / DSH：输入 `/obsidian-video-to-visual`、`/excalidraw-mindmap-hachure`、`/canvas-board-3col`、`/obsidian-video-download`、`/obsidian-video-transcribe`
   - Codex：输入 `$<skill-name>`
 
 ---
@@ -106,7 +111,7 @@ curl -fL -o ~/.local/share/whisper-cpp/models/ggml-large-v3-turbo-q5_0.bin \
 - `excalidraw-mindmap-hachure`（左→右层级脑图 · 手绘斜线风）
 - `excalidraw-flow-vertical`（示例：自上而下流程图）
 - `canvas-board-3col`（三列对称看板 · 免滚动等高）
-- `obsidian-video-download` / `obsidian-video-transcribe`（视频抓取与离线转写笔记）
+- `obsidian-video-download` / `obsidian-video-transcribe` / `obsidian-video-to-visual`（视频抓取、离线转写与一条龙可视化笔记）
 
 这样在输入 `/` 或 `$` 搜索时可以按前缀整齐归类。
 
@@ -115,19 +120,21 @@ curl -fL -o ~/.local/share/whisper-cpp/models/ggml-large-v3-turbo-q5_0.bin \
 ## 可选：独立运行脚本
 
 ```bash
+# 一条龙前置（抓字幕或下音频到 ~/Downloads/obsidian转写视频/，生成初始笔记到 02-灵感/视频转写/）
+python3 skills/obsidian-video-to-visual/scripts/run_video_pipeline.py \
+  --url "https://www.bilibili.com/video/BV..." \
+  --vault-root "/path/to/MyVault" \
+  --vault "MyVault"
+
 # Excalidraw 脑图
 python3 skills/excalidraw-mindmap-hachure/scripts/render_mindmap.py \
   --input mindmap.json \
-  --output "/path/to/MyVault/06-Excalidraw/demo.excalidraw.md" \
+  --output "/path/to/MyVault/02-灵感/视频转写/B站 - 示例/脑图-示例.excalidraw.md" \
   --vault "MyVault"
 
 # Canvas 白板
 python3 skills/canvas-board-3col/scripts/render_canvas.py \
   --input canvas_spec.json \
-  --output "/path/to/MyVault/06-Excalidraw/demo.canvas" \
+  --output "/path/to/MyVault/02-灵感/视频转写/B站 - 示例/白板-示例.canvas" \
   --vault "MyVault"
-
-# 离线转写视频/音频为 Obsidian 笔记（默认 --provider local，零费用）
-python3 skills/obsidian-video-transcribe/scripts/transcribe.py \
-  demo.mp4 --title "示例视频" --platform bilibili --vault "MyVault"
 ```

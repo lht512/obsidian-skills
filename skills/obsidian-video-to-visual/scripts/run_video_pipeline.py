@@ -1,0 +1,315 @@
+#!/usr/bin/env python3
+"""一条龙编排脚本：抓取元信息 -> 创建独立目录 -> 优先免费字幕 -> 本地离线转写为 Obsidian 笔记。
+
+目录规范：
+- 笔记与图表目录（笔记库内）：<vault_root>/<note_base>/<平台> - <标题>/
+- 音视频与字幕目录（笔记库外）：~/Downloads/obsidian转写视频/<平台> - <标题>/
+"""
+
+import argparse
+import json
+import os
+import shutil
+import subprocess
+import sys
+from pathlib import Path
+
+SKILL_ROOT = Path(__file__).resolve().parents[2]
+DOWNLOAD_SCRIPT = SKILL_ROOT / "obsidian-video-download" / "scripts" / "download.py"
+TRANSCRIBE_DIR = SKILL_ROOT / "obsidian-video-transcribe" / "scripts"
+TRANSCRIBE_SCRIPT = TRANSCRIBE_DIR / "transcribe.py"
+SUBTITLE_SCRIPT = TRANSCRIBE_DIR / "subtitle_to_text.py"
+
+sys.path.insert(0, str(SKILL_ROOT / "obsidian-video-download" / "scripts"))
+sys.path.insert(0, str(TRANSCRIBE_DIR))
+
+from download import find_yt_dlp  # noqa: E402
+from transcribe import (  # noqa: E402
+    _FILENAME_TRANSLATE,
+    find_ffmpeg,
+    platform_label,
+    print_obsidian_uri,
+)
+
+DEFAULT_NOTE_BASE = "02-灵感/视频转写"
+DEFAULT_MEDIA_BASE = "~/Downloads/obsidian转写视频"
+SUB_LANG_PRIORITY = [".zh-Hans.", ".zh-CN.", ".zh.", ".ai-zh.", ".zh-Hant.", ".en."]
+
+
+def safe_slug(text, max_len=55):
+    cleaned = " ".join(str(text or "").translate(_FILENAME_TRANSLATE).split())
+    if not cleaned:
+        cleaned = "未命名"
+    if len(cleaned) > max_len:
+        cleaned = cleaned[:max_len].rstrip() + "…"
+    return cleaned
+
+
+def folder_basename(platform, title):
+    label = platform_label(platform)
+    return f"{label} - {safe_slug(title)}"
+
+
+def infer_platform(url, extractor_key=""):
+    low_url = (url or "").lower()
+    low_ext = (extractor_key or "").lower()
+    for key in ("bilibili", "youtube", "douyin", "tiktok", "xiaohongshu"):
+        if key in low_ext or key in low_url:
+            return "douyin" if key == "tiktok" else key
+    if "youtu.be" in low_url:
+        return "youtube"
+    if "x.com/" in low_url or "twitter.com/" in low_url:
+        return "twitter"
+    return extractor_key.lower() if extractor_key else "video"
+
+
+def fetch_metadata(url, cookies=None, proxy=None):
+    yt_dlp_bin = find_yt_dlp()
+    if not yt_dlp_bin:
+        raise RuntimeError("未找到 yt-dlp。请运行 brew install yt-dlp ffmpeg。")
+    cmd = [yt_dlp_bin, "--dump-single-json", "--no-playlist", "--no-warnings"]
+    if cookies:
+        cmd.extend(["--cookies-from-browser", cookies])
+    if proxy:
+        cmd.extend(["--proxy", proxy])
+    cmd.append(url)
+    proc = subprocess.run(cmd, capture_output=True, text=True)
+    if proc.returncode != 0:
+        detail = (proc.stderr or proc.stdout or "").strip()[-600:]
+        raise RuntimeError(f"获取视频元信息失败: {detail}")
+    try:
+        info = json.loads(proc.stdout)
+    except ValueError as exc:
+        raise RuntimeError(f"解析视频元信息 JSON 失败: {exc}") from None
+    return {
+        "title": info.get("title") or info.get("fulltitle") or "未命名视频",
+        "source": info.get("webpage_url") or url,
+        "platform": infer_platform(url, info.get("extractor_key") or info.get("extractor") or ""),
+        "video_id": str(info.get("id") or ""),
+        "duration": info.get("duration"),
+    }
+
+
+def pick_best_subtitle(media_dir):
+    files = list(Path(media_dir).glob("*.srt")) + list(Path(media_dir).glob("*.vtt"))
+    files = [f for f in files if f.is_file() and f.stat().st_size > 0]
+    if not files:
+        return None
+    for marker in SUB_LANG_PRIORITY:
+        for f in files:
+            if marker in f.name:
+                return f
+    return sorted(files)[0]
+
+
+def pick_media_file(media_dir):
+    exts = (
+        ".mp3", ".m4a", ".wav", ".aiff", ".aif", ".flac", ".aac", ".ogg", ".opus", ".wma",
+        ".mp4", ".m4v", ".mkv", ".webm", ".mov", ".flv", ".ts", ".avi",
+    )
+    candidates = [
+        f for f in Path(media_dir).iterdir()
+        if f.is_file() and f.suffix.lower() in exts and f.stat().st_size > 0
+    ]
+    if not candidates:
+        return None
+    return max(candidates, key=lambda p: p.stat().st_size)
+
+
+def try_extract_embedded_sub(media_path):
+    try:
+        ffmpeg_bin = find_ffmpeg()
+    except RuntimeError:
+        return None
+    out_srt = Path(str(media_path) + ".embedded.srt")
+    cmd = [
+        ffmpeg_bin, "-hide_banner", "-loglevel", "error", "-y",
+        "-i", str(media_path), "-map", "0:s:0", "-c:s", "srt", str(out_srt),
+    ]
+    proc = subprocess.run(cmd, capture_output=True, text=True)
+    if proc.returncode == 0 and out_srt.is_file() and out_srt.stat().st_size > 0:
+        return out_srt
+    if out_srt.exists():
+        out_srt.unlink()
+    return None
+
+
+def main():
+    parser = argparse.ArgumentParser(
+        description="视频下载/抓字幕 -> 离线转写 -> Obsidian 独立文件夹初始化流水线"
+    )
+    parser.add_argument("--url", help="在线视频 URL（B站/YouTube/抖音等）")
+    parser.add_argument("--file", dest="local_file", help="本地已有视频或音频文件路径")
+    parser.add_argument("--vault-root", required=True, help="Obsidian 笔记库根目录路径")
+    parser.add_argument("--vault", default="", help="可选：Obsidian 仓库名称（生成 obsidian:// 链接）")
+    parser.add_argument("--note-base", default=DEFAULT_NOTE_BASE, help="笔记库内相对父目录（默认 02-灵感/视频转写）")
+    parser.add_argument("--media-base", default=DEFAULT_MEDIA_BASE, help="音视频下载存放父目录（默认 ~/Downloads/obsidian转写视频）")
+    parser.add_argument("--provider", choices=["local", "auto", "deepseek", "openai"], default="local")
+    parser.add_argument("--title", default=None, help="可选：手动覆盖标题")
+    parser.add_argument("--platform", default=None, help="可选：手动覆盖平台标识")
+    parser.add_argument("--video", action="store_true", help="下载完整视频而不只是音频（仍保存在 media-base）")
+    parser.add_argument("--cookies", default=None, help="浏览器 cookies（chrome/safari/edge/firefox，需用户同意）")
+    parser.add_argument("--proxy", default=None, help="代理地址")
+    args = parser.parse_args()
+
+    if not args.url and not args.local_file:
+        print("error: 必须提供 --url 或 --file", file=sys.stderr)
+        return 2
+
+    vault_root = Path(args.vault_root).expanduser().resolve()
+    note_base = (vault_root / args.note_base).resolve()
+    media_base = Path(args.media_base).expanduser().resolve()
+    note_base.mkdir(parents=True, exist_ok=True)
+    media_base.mkdir(parents=True, exist_ok=True)
+
+    if args.url:
+        print("[step 1/4] 读取视频元信息...")
+        meta = fetch_metadata(args.url, cookies=args.cookies, proxy=args.proxy)
+    else:
+        src = Path(args.local_file).expanduser().resolve()
+        if not src.is_file():
+            print(f"error: 文件不存在: {src}", file=sys.stderr)
+            return 2
+        meta = {
+            "title": src.stem,
+            "source": "",
+            "platform": "video",
+            "video_id": "",
+            "duration": None,
+        }
+
+    if args.title:
+        meta["title"] = args.title
+    if args.platform:
+        meta["platform"] = args.platform
+
+    folder_name = folder_basename(meta["platform"], meta["title"])
+    safe_title = safe_slug(meta["title"])
+    note_dir = note_base / folder_name
+    media_dir = media_base / folder_name
+    note_dir.mkdir(parents=True, exist_ok=True)
+    media_dir.mkdir(parents=True, exist_ok=True)
+
+    note_path = note_dir / f"{folder_name}.md"
+    mindmap_path = note_dir / f"脑图-{safe_title}.excalidraw.md"
+    canvas_path = note_dir / f"白板-{safe_title}.canvas"
+
+    transcript_mode = None
+    sub_file = None
+    media_file = None
+
+    if args.url:
+        print(f"[step 2/4] 尝试免费抓取字幕到 {media_dir} ...")
+        dl_subs_cmd = [
+            sys.executable, str(DOWNLOAD_SCRIPT), args.url,
+            "--subs-only", "-o", str(media_dir),
+        ]
+        if args.cookies:
+            dl_subs_cmd.extend(["--cookies", args.cookies])
+        if args.proxy:
+            dl_subs_cmd.extend(["--proxy", args.proxy])
+        subprocess.run(dl_subs_cmd, check=False)
+        sub_file = pick_best_subtitle(media_dir)
+
+        if sub_file and not args.video:
+            print(f"[step 3/4] 命中免费字幕: {sub_file.name}")
+            transcript_mode = "subtitle"
+        else:
+            mode_label = "完整视频" if args.video else "纯音频"
+            print(f"[step 2b/4] {'用户指定保留视频，' if args.video else '未获取到外挂字幕，'}下载{mode_label}到 {media_dir} ...")
+            dl_media_cmd = [
+                sys.executable, str(DOWNLOAD_SCRIPT), args.url,
+                "-o", str(media_dir),
+            ]
+            if not args.video:
+                dl_media_cmd.append("-a")
+            else:
+                dl_media_cmd.extend(["-f", "1080", "--subs"])
+            if args.cookies:
+                dl_media_cmd.extend(["--cookies", args.cookies])
+            if args.proxy:
+                dl_media_cmd.extend(["--proxy", args.proxy])
+            dl_res = subprocess.run(dl_media_cmd)
+            if dl_res.returncode != 0:
+                raise RuntimeError("视频/音频下载失败，请检查链接、代理或尝试 --cookies。")
+            sub_file = sub_file or pick_best_subtitle(media_dir)
+            media_file = pick_media_file(media_dir)
+            if not sub_file and media_file:
+                sub_file = try_extract_embedded_sub(media_file)
+            if sub_file:
+                print(f"[step 3/4] 提取到字幕: {sub_file.name}")
+                transcript_mode = "subtitle"
+            elif media_file:
+                transcript_mode = "asr"
+            else:
+                raise RuntimeError(f"未在 {media_dir} 找到可用的字幕或音视频文件。")
+    else:
+        src = Path(args.local_file).expanduser().resolve()
+        dest_media = media_dir / src.name
+        if src != dest_media:
+            try:
+                src_inside_vault = vault_root in src.parents
+            except Exception:
+                src_inside_vault = False
+            if src_inside_vault:
+                shutil.move(str(src), str(dest_media))
+            elif not dest_media.exists():
+                shutil.copy2(str(src), str(dest_media))
+        media_file = dest_media
+        sub_file = try_extract_embedded_sub(media_file)
+        transcript_mode = "subtitle" if sub_file else "asr"
+
+    if transcript_mode == "subtitle":
+        sub_cmd = [
+            sys.executable, str(SUBTITLE_SCRIPT), str(sub_file),
+            "-o", str(note_path),
+            "--title", meta["title"],
+            "--platform", meta["platform"],
+        ]
+        if meta["source"]:
+            sub_cmd.extend(["--source", meta["source"]])
+        if meta["video_id"]:
+            sub_cmd.extend(["--video-id", meta["video_id"]])
+        if meta["duration"] is not None:
+            sub_cmd.extend(["--duration-seconds", str(meta["duration"])])
+        if args.vault:
+            sub_cmd.extend(["--vault", args.vault])
+        subprocess.run(sub_cmd, check=True)
+    else:
+        media_file = media_file or pick_media_file(media_dir)
+        asr_cmd = [
+            sys.executable, str(TRANSCRIBE_SCRIPT), str(media_file),
+            "--provider", args.provider,
+            "-o", str(note_path),
+            "--title", meta["title"],
+            "--platform", meta["platform"],
+        ]
+        if meta["source"]:
+            asr_cmd.extend(["--source", meta["source"]])
+        if meta["video_id"]:
+            asr_cmd.extend(["--video-id", meta["video_id"]])
+        if args.vault:
+            asr_cmd.extend(["--vault", args.vault])
+        subprocess.run(asr_cmd, check=True)
+
+    print("[step 4/4] 一条龙前置完成（笔记已落盘，音视频保存在笔记库外）：")
+    print(f"TITLE        : {meta['title']}")
+    print(f"PLATFORM     : {meta['platform']}")
+    print(f"SOURCE       : {meta['source']}")
+    print(f"MODE         : {transcript_mode}")
+    print(f"NOTE_DIR     : {note_dir}")
+    print(f"NOTE_PATH    : {note_path}")
+    print(f"MINDMAP_PATH : {mindmap_path}")
+    print(f"CANVAS_PATH  : {canvas_path}")
+    print(f"MEDIA_DIR    : {media_dir}")
+    if args.vault:
+        print_obsidian_uri(note_path, args.vault)
+    return 0
+
+
+if __name__ == "__main__":
+    try:
+        sys.exit(main())
+    except RuntimeError as exc:
+        print(f"error: {exc}", file=sys.stderr)
+        sys.exit(1)

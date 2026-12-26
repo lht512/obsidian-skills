@@ -48,7 +48,8 @@ def main():
     parser = argparse.ArgumentParser(description="将 SRT/VTT 字幕转换为 Obsidian Markdown 笔记")
     parser.add_argument("subtitle_path", help="字幕文件路径（.srt / .vtt）")
     parser.add_argument("-o", "--output", default=None, help="自定义输出 .md 路径")
-    parser.add_argument("--title", default=None, help="笔记标题")
+    parser.add_argument("--title", default=None, help="笔记完整标题")
+    parser.add_argument("--short-title", dest="short_title", default=None, help="用于文件名的精简短标题（建议 ≤7 字）")
     parser.add_argument("--source", default=None, help="原视频 URL")
     parser.add_argument("--platform", default=None, help="平台名称")
     parser.add_argument("--video-id", dest="video_id", default=None, help="平台视频 ID")
@@ -62,7 +63,7 @@ def main():
         return 2
 
     text = clean_subtitle(subtitle_path.read_text(encoding="utf-8", errors="replace"))
-    default_name = note_filename(args.platform, args.title or subtitle_path.stem)
+    default_name = note_filename(args.platform, args.title or subtitle_path.stem, short_title=args.short_title)
     output_path = Path(args.output).expanduser().resolve() if args.output else subtitle_path.with_name(default_name)
     output_path.parent.mkdir(parents=True, exist_ok=True)
 
